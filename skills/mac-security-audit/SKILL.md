@@ -9,8 +9,9 @@ description: >-
   trusted root certificates (MITM vector), running process locations & code
   signatures, plaintext secrets (.env/.netrc/.aws/shell history — paths only),
   SSH key hygiene + authorized_keys, users/admins/autologin, login history,
-  recent files, browser extensions, and TCC privacy permissions
-  (Accessibility, Input Monitoring, Screen Recording, Full Disk Access).
+  recent files, browser extensions, TCC privacy permissions
+  (Accessibility, Input Monitoring, Screen Recording, Full Disk Access), and
+  leaked API tokens in AI agent session logs (Claude Code / Codex / Cursor / Windsurf).
   Produces a Markdown report and explains what is normal vs suspicious; never
   changes anything without explicit confirmation. Use when asked to audit Mac
   security, check for suspicious processes / open ports / outside access, review

@@ -16,7 +16,7 @@
 #   ./mac-security-audit.sh --help
 # =============================================================================
 
-VERSION="1.1.0"
+VERSION="1.2.0"
 
 if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
   cat <<'HELP'
@@ -65,6 +65,20 @@ SUSP_PROC_N="$(ps -axo comm= 2>/dev/null | grep -cE '^/(tmp|var/tmp|private/tmp|
 
 OSVER="$(sw_vers -productVersion 2>/dev/null) ($(sw_vers -buildVersion 2>/dev/null))"
 
+# секреты в логах ИИ-агентов (один проход — список файлов в temp для переиспользования)
+AGENT_SECRET_RE='sk-ant-[A-Za-z0-9_-]{20}|sk-[A-Za-z0-9]{32}|gh[po]_[A-Za-z0-9]{20}|github_pat_[A-Za-z0-9_]{30}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{12}|AIza[0-9A-Za-z_-]{35}|glpat-[A-Za-z0-9_-]{20}|-----BEGIN [A-Z ]*PRIVATE KEY-----'
+AGENT_DIRS=("$HOME/.claude/projects" "$HOME/.claude/history.jsonl" "$HOME/.codex/sessions" "$HOME/.codex/archived_sessions" "$HOME/Library/Application Support/Cursor/User/History" "$HOME/.windsurf" "$HOME/.aider")
+AGENT_EXIST=(); for _d in "${AGENT_DIRS[@]}"; do [ -e "$_d" ] && AGENT_EXIST+=("$_d"); done
+TMPHITS="$(mktemp -t msa_agenthits 2>/dev/null || echo "/tmp/msa_agenthits.$$")"
+if [ ${#AGENT_EXIST[@]} -gt 0 ]; then
+  if have rg; then
+    rg -l --no-messages -g '!node_modules' -g '!.git' -e "$AGENT_SECRET_RE" "${AGENT_EXIST[@]}" 2>/dev/null > "$TMPHITS"
+  else
+    grep -rIlE --exclude-dir=node_modules --exclude-dir=.git "$AGENT_SECRET_RE" "${AGENT_EXIST[@]}" 2>/dev/null > "$TMPHITS"
+  fi
+fi
+AGENT_HITS_N="$(wc -l < "$TMPHITS" 2>/dev/null | tr -d ' ')"; [ -z "$AGENT_HITS_N" ] && AGENT_HITS_N=0
+
 # ---- ШАПКА И СВОДКА -----------------------------------------------------------
 echo "# 🔐 Аудит безопасности macOS"
 echo
@@ -83,6 +97,7 @@ echo
 [ "$GK_ON" = "1" ] && echo "- $GRN Gatekeeper: включён" || { echo "- $RED Gatekeeper: **ВЫКЛЮЧЕН**"; CRIT_N=$((CRIT_N+1)); }
 if [ "$EXPOSED_N" -gt 0 ]; then echo "- $YEL Слушателей на всех интерфейсах: **$EXPOSED_N** (см. раздел «Сеть»)"; WARN_N=$((WARN_N+1)); fi
 if [ "$SUSP_PROC_N" -gt 0 ]; then echo "- $RED Процессов из нетипичных путей (/tmp и т.п.): **$SUSP_PROC_N** (см. раздел «Процессы»)"; CRIT_N=$((CRIT_N+1)); fi
+if [ "$AGENT_HITS_N" -gt 0 ]; then echo "- $RED Файлов с токенами в логах ИИ-агентов: **$AGENT_HITS_N** (раздел 17 — ротируй ключи!)"; CRIT_N=$((CRIT_N+1)); fi
 echo
 echo "> Итого: $CRIT_N критичных, $WARN_N предупреждений. Это эвристика — итоговую оценку делает человек/агент по разделам ниже."
 hr
@@ -446,6 +461,36 @@ else
 fi
 hr
 
+# ---- 17. СЕКРЕТЫ В ЛОГАХ ИИ-АГЕНТОВ ------------------------------------------
+echo "## 17. Секреты в логах ИИ-агентов (Claude/Codex/Cursor/Windsurf)"
+echo "> Логи сессий хранят вывод команд и вставленный текст — туда могли попасть токены. Показаны файлы, типы и счётчики — БЕЗ самих значений."
+have rg || echo "> ⚠ Для быстрого скана установи ripgrep (\`brew install ripgrep\`) — без него grep по большим логам может занять минуты."
+echo "### Объём логов агентов"
+echo '```'
+[ ${#AGENT_EXIST[@]} -gt 0 ] && du -sh "${AGENT_EXIST[@]}" 2>/dev/null || echo "(логи агентов не найдены)"
+echo '```'
+echo "### Файлы с потенциальными токенами"
+echo '```'
+if [ "$AGENT_HITS_N" -gt 0 ]; then
+  sed "s#$HOME/#~/#" "$TMPHITS" 2>/dev/null | head -30
+  [ "$AGENT_HITS_N" -gt 30 ] && echo "  … и ещё $((AGENT_HITS_N-30)) файлов"
+  echo "Всего файлов с совпадениями: $AGENT_HITS_N"
+else echo "(высокоэнтропийных токенов не найдено — чисто)"; fi
+echo '```'
+if [ "$AGENT_HITS_N" -gt 0 ] && [ ${#AGENT_EXIST[@]} -gt 0 ]; then
+  echo "### Разбивка по типам токенов (счётчики, значения замаскированы)"
+  echo '```'
+  { if have rg; then rg -oIN --no-messages -g '!node_modules' -e "$AGENT_SECRET_RE" "${AGENT_EXIST[@]}" 2>/dev/null
+    else tr '\n' '\0' < "$TMPHITS" 2>/dev/null | xargs -0 grep -hIoE "$AGENT_SECRET_RE" 2>/dev/null; fi; } \
+    | grep -viE 'EXAMPLE' \
+    | sed -E 's/(sk-ant-|github_pat_|ghp_|gho_|glpat-|AKIA|xox[baprs]-|AIza|sk-|-----BEGIN).*/\1…/' \
+    | sort | uniq -c | sort -rn | head -15
+  echo '```'
+  echo "> Раз токен попал в лог — считай его скомпрометированным: **ротируй** (создай новый, отзови старый)."
+  echo "> Старые логи можно почистить: \`~/.codex/sessions\`, завершённые проекты в \`~/.claude/projects\`, \`Cursor/User/History\`."
+fi
+hr
+
 # ---- ХВОСТ --------------------------------------------------------------------
 echo "## ✅ Дальше"
 echo
@@ -456,4 +501,5 @@ echo "> Отчёт содержит чувствительные данные (I
 echo
 echo "---"
 echo "_Сгенерировано mac-security-audit v$VERSION • $DATE_HUMAN • $HOSTN_"
+rm -f "$TMPHITS" 2>/dev/null
 sync

@@ -27,6 +27,7 @@
 | 14 | Логи входов | последние входы, чужие/удалённые сессии |
 | 15 | Расширения браузеров | Chrome, Brave, Edge, Yandex, Opera, Vivaldi, Arc + Firefox/Safari |
 | 16 | TCC | Accessibility, Input Monitoring, Screen Recording, Full Disk Access |
+| 17 | Секреты в логах ИИ-агентов | Claude Code / Codex / Cursor / Windsurf — токены в транскриптах сессий (типы + счётчики, без значений) |
 
 Полный справочник «норма / подозрительно / фикс с откатом» — в [`docs/CHECKS.md`](docs/CHECKS.md).
 
@@ -80,6 +81,9 @@ cp opencode/command/mac-security-audit.md ~/.config/opencode/command/
 
 - macOS (тестировалось на macOS 26). `python3` опционален (нужен только для
   расшифровки имён расширений; без него выводятся ID).
+- `ripgrep` (`brew install ripgrep`) — рекомендуется для раздела 17 (скан логов
+  агентов): на гигабайтах логов он в десятки раз быстрее `grep`. Без него скрипт
+  всё равно отработает через `grep`, но медленнее (и предупредит об этом).
 
 ## Лицензия
 
