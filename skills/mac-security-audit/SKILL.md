@@ -4,9 +4,12 @@ description: >-
   Run a comprehensive READ-ONLY macOS security audit and triage the findings.
   Checks open/listening ports and external exposure, firewall + stealth, SSH and
   remote access (Screen Sharing, ARD), VPN/tunnels (Tailscale, WireGuard, reverse
-  SSH), persistence (LaunchAgents/Daemons, cron, login hooks, shell rc), trusted
-  root certificates (MITM vector), SSH key hygiene, users/admins/autologin, login
-  history, recent files, browser extensions, and TCC privacy permissions
+  SSH), persistence (LaunchAgents/Daemons, cron, login hooks, shell rc, BTM /
+  background items, system & network extensions, kext, authorization plugins),
+  trusted root certificates (MITM vector), running process locations & code
+  signatures, plaintext secrets (.env/.netrc/.aws/shell history — paths only),
+  SSH key hygiene + authorized_keys, users/admins/autologin, login history,
+  recent files, browser extensions, and TCC privacy permissions
   (Accessibility, Input Monitoring, Screen Recording, Full Disk Access).
   Produces a Markdown report and explains what is normal vs suspicious; never
   changes anything without explicit confirmation. Use when asked to audit Mac

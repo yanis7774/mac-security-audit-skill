@@ -18,12 +18,15 @@
 | 5 | VPN и туннели | Tailscale, WireGuard, OpenVPN, reverse SSH (`-R`), utun-интерфейсы |
 | 6 | Перехват трафика | `/etc/hosts`, DNS, системный прокси |
 | 7 | Сертификаты | сторонние доверенные root-CA (вектор MITM) |
-| 8 | Persistence | LaunchAgents/Daemons, cron, login-hooks, shell-rc, свежие файлы |
-| 9 | SSH-ключи | права (`600`), наличие passphrase, лишние копии |
-| 10 | Пользователи | аккаунты, админы, автологин, гостевой |
-| 11 | Логи входов | последние входы, чужие/удалённые сессии |
-| 12 | Расширения браузеров | Chrome, Brave, Edge, Yandex, Opera (с расшифровкой имён) |
-| 13 | TCC | Accessibility, Input Monitoring, Screen Recording, Full Disk Access |
+| 8 | Persistence (базовая) | LaunchAgents/Daemons, cron, login-hooks, shell-rc |
+| 9 | Persistence (продвинутая) | BTM (`sfltool dumpbtm`), системные/сетевые расширения, kext, authorization plugins, системный cron/periodic/at |
+| 10 | Процессы | расположение (`/tmp` и т.п.) + подписи запущенных бинарников, свежие файлы |
+| 11 | Секреты в открытом виде | `.env`/`.netrc`/`.aws`/токены в истории (только пути и счётчики) |
+| 12 | SSH-ключи | права (`600`), passphrase, лишние копии, `authorized_keys`, ssh config |
+| 13 | Пользователи | аккаунты, админы, автологин, гостевой |
+| 14 | Логи входов | последние входы, чужие/удалённые сессии |
+| 15 | Расширения браузеров | Chrome, Brave, Edge, Yandex, Opera, Vivaldi, Arc + Firefox/Safari |
+| 16 | TCC | Accessibility, Input Monitoring, Screen Recording, Full Disk Access |
 
 Полный справочник «норма / подозрительно / фикс с откатом» — в [`docs/CHECKS.md`](docs/CHECKS.md).
 

@@ -4,8 +4,10 @@
 # -----------------------------------------------------------------------------
 # Скрипт НИЧЕГО НЕ МЕНЯЕТ в системе. Он только собирает информацию и формирует
 # Markdown-отчёт: открытые порты, внешняя доступность, файрвол, удалённый доступ,
-# VPN/туннели, автозагрузка (persistence), доверенные сертификаты, гигиена
-# SSH-ключей, пользователи, логи входов, расширения браузеров, TCC-разрешения.
+# VPN/туннели, перехват трафика, доверенные сертификаты, автозагрузка
+# (persistence) включая BTM и системные расширения, запущенные процессы и их
+# подписи, секреты в открытом виде, гигиена SSH-ключей, пользователи, логи
+# входов, расширения браузеров, TCC-разрешения.
 #
 # Совместим с bash 3.2 (системный /bin/bash на macOS).
 # Использование:
@@ -14,9 +16,8 @@
 #   ./mac-security-audit.sh --help
 # =============================================================================
 
-VERSION="1.0.0"
+VERSION="1.1.0"
 
-# ---- разбор аргументов -------------------------------------------------------
 if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
   cat <<'HELP'
 mac-security-audit.sh — read-only аудит безопасности macOS
@@ -24,8 +25,8 @@ mac-security-audit.sh — read-only аудит безопасности macOS
   ./mac-security-audit.sh [путь-к-отчёту.md]
 
 По умолчанию отчёт пишется на Рабочий стол. Скрипт не вносит изменений в систему.
-Часть проверок (pf, системный TCC, список профилей) требует sudo — если sudo без
-пароля недоступен, скрипт выведет команды для ручного запуска.
+Часть проверок (pf, профили, BTM, системный TCC) требует sudo / Full Disk Access —
+если они недоступны, скрипт выведет команды для ручного запуска.
 HELP
   exit 0
 fi
@@ -35,7 +36,6 @@ DATE_HUMAN="$(date '+%Y-%m-%d %H:%M:%S %Z')"
 HOSTN="$(scutil --get LocalHostName 2>/dev/null || hostname -s 2>/dev/null || echo mac)"
 REPORT="${1:-$HOME/Desktop/mac-security-report-$STAMP.md}"
 
-# Всё, что выводим в stdout, дублируем в файл отчёта.
 exec > >(tee "$REPORT") 2>&1
 
 # ---- хелперы -----------------------------------------------------------------
@@ -43,7 +43,7 @@ RED="🔴"; YEL="🟡"; GRN="🟢"
 WARN_N=0; CRIT_N=0
 hr() { echo; }
 have() { command -v "$1" >/dev/null 2>&1; }
-sudo_ok() { sudo -n true >/dev/null 2>&1; }   # доступен ли sudo без пароля
+sudo_ok() { sudo -n true >/dev/null 2>&1; }
 
 # ---- предварительный сбор ключевых флагов (для сводки) -----------------------
 FW_STATE="$(/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate 2>/dev/null)"
@@ -57,9 +57,11 @@ fdesetup status 2>/dev/null | grep -q "On" && FV_ON=1 || FV_ON=0
 csrutil status 2>/dev/null | grep -q "enabled" && SIP_ON=1 || SIP_ON=0
 spctl --status 2>/dev/null | grep -q "enabled" && GK_ON=1 || GK_ON=0
 
-# Слушатели, привязанные к любым интерфейсам (потенциально доступны снаружи/из LAN).
 EXPOSED="$(netstat -an -p tcp 2>/dev/null | awk '/LISTEN/ && ($4 ~ /\*\./ || $4 ~ /^0\.0\.0\.0/ ) {print $4}' | sort -u)"
 EXPOSED_N="$(echo "$EXPOSED" | grep -c . )"
+
+# процессы из нетипичных мест
+SUSP_PROC_N="$(ps -axo comm= 2>/dev/null | grep -cE '^/(tmp|var/tmp|private/tmp|Users/Shared)/')"
 
 OSVER="$(sw_vers -productVersion 2>/dev/null) ($(sw_vers -buildVersion 2>/dev/null))"
 
@@ -80,6 +82,7 @@ echo
 [ "$SIP_ON" = "1" ] && echo "- $GRN SIP: включён" || { echo "- $RED SIP: **ВЫКЛЮЧЕН**"; CRIT_N=$((CRIT_N+1)); }
 [ "$GK_ON" = "1" ] && echo "- $GRN Gatekeeper: включён" || { echo "- $RED Gatekeeper: **ВЫКЛЮЧЕН**"; CRIT_N=$((CRIT_N+1)); }
 if [ "$EXPOSED_N" -gt 0 ]; then echo "- $YEL Слушателей на всех интерфейсах: **$EXPOSED_N** (см. раздел «Сеть»)"; WARN_N=$((WARN_N+1)); fi
+if [ "$SUSP_PROC_N" -gt 0 ]; then echo "- $RED Процессов из нетипичных путей (/tmp и т.п.): **$SUSP_PROC_N** (см. раздел «Процессы»)"; CRIT_N=$((CRIT_N+1)); fi
 echo
 echo "> Итого: $CRIT_N критичных, $WARN_N предупреждений. Это эвристика — итоговую оценку делает человек/агент по разделам ниже."
 hr
@@ -92,7 +95,7 @@ echo "FileVault:  $(fdesetup status 2>/dev/null)"
 echo "Gatekeeper: $(spctl --status 2>/dev/null)"
 echo "macOS:      $OSVER"
 echo '```'
-echo "### MDM / Управление устройством"
+echo "### MDM / профили конфигурации"
 echo '```'
 profiles status -type enrollment 2>&1
 echo '```'
@@ -102,7 +105,7 @@ if sudo_ok; then
   sudo -n profiles -P 2>&1 | head -40
   echo '```'
 else
-  echo "> Список профилей требует sudo. Проверь вручную: \`sudo profiles -P\`"
+  echo "> Список профилей требует sudo. Проверь вручную: \`sudo profiles -P\` (ищи навязанные прокси/сертификаты/DNS)."
 fi
 hr
 
@@ -116,8 +119,8 @@ echo "### Порты на всех интерфейсах (потенциаль�
 echo '```'
 netstat -an -p tcp 2>/dev/null | awk 'NR<3 || (/LISTEN/ && ($4 ~ /\*\./ || $4 ~ /^0\.0\.0\.0/))'
 echo '```'
-echo "> Привязка к \`*\`/\`0.0.0.0\` = сервис доступен другим устройствам сети. Привязка к \`127.0.0.1\` = только локально (безопаснее)."
-echo "### Установленные исходящие/входящие соединения"
+echo "> Привязка к \`*\`/\`0.0.0.0\` = доступно другим устройствам сети. \`127.0.0.1\` = только локально (безопаснее)."
+echo "### Установленные соединения"
 echo '```'
 lsof -nP -i -sTCP:ESTABLISHED 2>/dev/null | awk 'NR==1 || /ESTABLISHED/' | head -60
 echo '```'
@@ -138,8 +141,7 @@ if sudo_ok; then
   sudo -n pfctl -s nat 2>&1 | head -20
   echo '```'
 else
-  echo "> Требует sudo. Проверь вручную: \`sudo pfctl -s nat && sudo pfctl -s rules\`"
-  echo "> Если в выводе только анкоры \`com.apple/*\` без правил \`rdr\` — проброса нет (норма)."
+  echo "> Требует sudo. Вручную: \`sudo pfctl -s nat && sudo pfctl -s rules\` (только анкоры \`com.apple/*\` без \`rdr\` = норма)."
 fi
 hr
 
@@ -187,14 +189,14 @@ for svc in $(networksetup -listallnetworkservices 2>/dev/null | tail -n +2); do
     res="$(networksetup -$t "$svc" 2>/dev/null)"
     echo "$res" | grep -qiE 'Enabled: Yes|URL: http' && echo "[$svc] $t -> $(echo "$res" | tr '\n' ' ')"
   done
-done | sort -u || true
+done | sort -u
 echo "(если выше пусто — прокси нигде не включён)"
 echo '```'
 hr
 
 # ---- 7. ДОВЕРЕННЫЕ СЕРТИФИКАТЫ ------------------------------------------------
 echo "## 7. Доверенные сторонние root-сертификаты (вектор MITM)"
-echo "> Сертификат с кастомной настройкой доверия = тот, кто владеет его ключом, может подделать HTTPS любого сайта. Здесь должны быть только осознанно добавленные (корп-CA, гос-ЭЦП и т.п.)."
+echo "> Кастомное доверие к root-CA = его владелец может подделать HTTPS любого сайта. Здесь должны быть только осознанно добавленные (корп-CA, гос-ЭЦП, dev-прокси)."
 echo "### Admin domain"
 echo '```'
 security dump-trust-settings -d 2>&1 | head -40
@@ -205,8 +207,8 @@ security dump-trust-settings 2>&1 | head -40
 echo '```'
 hr
 
-# ---- 8. АВТОЗАГРУЗКА / PERSISTENCE -------------------------------------------
-echo "## 8. Автозагрузка (persistence)"
+# ---- 8. АВТОЗАГРУЗКА (базовая) ------------------------------------------------
+echo "## 8. Автозагрузка (LaunchAgents/Daemons, cron, hooks)"
 echo "### LaunchAgents/Daemons"
 echo '```'
 for d in "$HOME/Library/LaunchAgents" "/Library/LaunchAgents" "/Library/LaunchDaemons"; do
@@ -231,7 +233,66 @@ grep -nEH 'curl |wget |base64|eval |/dev/tcp|nc -l?[[:space:]]|\| *(ba)?sh' \
   "$HOME/.zshrc" "$HOME/.zprofile" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.profile" 2>/dev/null \
   | grep -vE '#|conda|rbenv|nvm|brew shellenv' | head || echo "  (чисто)"
 echo '```'
-echo "### Свежие файлы (<14 дней) в типичных местах малвари"
+hr
+
+# ---- 9. АВТОЗАГРУЗКА (продвинутая) -------------------------------------------
+echo "## 9. Автозагрузка (продвинутая): BTM, расширения, kext, плагины"
+echo "### Background Task Management (BTM) — реестр всех фоновых элементов (macOS 13+)"
+if sudo_ok; then
+  echo '```'
+  sudo -n sfltool dumpbtm 2>&1 | grep -E 'Name:|Developer Name:|Type:|Disposition:|Identifier:|Executable' | head -150 || echo "(пусто)"
+  echo '```'
+else
+  echo "> Требует sudo (+ Full Disk Access). Вручную: \`sudo sfltool dumpbtm\`. Ищи включённые/скрытые элементы, которые ты не ставил."
+fi
+echo "### Системные и сетевые расширения"
+echo '```'
+systemextensionsctl list 2>&1 | grep -iE 'enabled|activated|teamID|\.appex|extension' | head -40 || echo "(нет)"
+echo '```'
+echo "### Сторонние kernel extensions (kext)"
+echo '```'
+if have kmutil; then kmutil showloaded --list-only 2>/dev/null | grep -viE 'com\.apple|^[[:space:]]*$' | head -30 || echo "(только Apple / нужен root — норма)"
+else kextstat 2>/dev/null | grep -v com.apple | head -30 || echo "(только Apple — норма)"; fi
+echo '```'
+echo "### Authorization plugins (вектор перехвата логина)"
+echo '```'
+ls -la /Library/Security/SecurityAgentPlugins/ 2>/dev/null | tail -n +2 || echo "(пусто/нет — норма)"
+echo '```'
+echo "### Системные cron / periodic / at"
+echo '```'
+echo "Системные crontab (/usr/lib/cron/tabs):"; ls -la /usr/lib/cron/tabs/ 2>/dev/null | tail -n +2 || echo "  (нет доступа/нет — норма)"
+echo "/etc/crontab:"; [ -f /etc/crontab ] && grep -vE '^#|^[[:space:]]*$' /etc/crontab || echo "  (нет)"
+echo "Нестандартные periodic-скрипты:"; find /etc/periodic -type f 2>/dev/null | grep -vE '/(daily|weekly|monthly)/[0-9]' | head || echo "  (только штатные)"
+echo "at jobs:"; atq 2>/dev/null || echo "  (нет/отключено)"
+echo '```'
+hr
+
+# ---- 10. ПРОЦЕССЫ: ПУТИ И ПОДПИСИ --------------------------------------------
+echo "## 10. Запущенные процессы: расположение и подписи"
+echo "### Процессы из нетипичных мест (/tmp, /var/tmp, /Users/Shared, скрытые каталоги)"
+echo '```'
+ps -axo pid=,user=,comm= 2>/dev/null | awk '$3 ~ "^/(tmp|var/tmp|private/tmp|Users/Shared)/"' | head -20
+echo "(если пусто — ничего не выполняется из подозрительных путей)"
+echo '```'
+echo "### Подписи бинарников запущенных процессов (вне системных каталогов)"
+echo '```'
+ps -axo comm= 2>/dev/null | sort -u | grep '^/' \
+ | grep -vE '^/(System|usr|sbin|bin)/' \
+ | grep -vE '^/Library/Apple/' \
+ | head -40 | while read -r p; do
+    [ -e "$p" ] || continue
+    s="$(codesign -d --verbose=2 "$p" 2>&1)"
+    if echo "$s" | grep -qi "Authority=Software Signing\|Authority=Apple Mac OS"; then v="Apple   "
+    elif echo "$s" | grep -qi "Authority=Developer ID"; then v="DevID   "
+    elif echo "$s" | grep -qi "Apple Development\|Mac Developer"; then v="DevCert "
+    elif echo "$s" | grep -qi "adhoc"; then v="$YEL ADHOC"
+    elif echo "$s" | grep -qi "not signed\|is not signed"; then v="$RED НЕПОДП"
+    else v="?       "; fi
+    echo "$v  $p"
+ done | sort -u | head -60
+echo '```'
+echo "> ⚠ ADHOC / НЕПОДП в нестандартном пути — повод присмотреться. Подписанные Apple/DevID — норма."
+echo "### Свежие файлы (<14 дней) в местах малвари"
 echo '```'
 find "$HOME/Library/LaunchAgents" /Library/LaunchAgents /Library/LaunchDaemons \
      /tmp /var/tmp /Users/Shared -type f -mtime -14 2>/dev/null \
@@ -239,8 +300,28 @@ find "$HOME/Library/LaunchAgents" /Library/LaunchAgents /Library/LaunchDaemons \
 echo '```'
 hr
 
-# ---- 9. SSH-КЛЮЧИ -------------------------------------------------------------
-echo "## 9. Гигиена SSH-ключей"
+# ---- 11. СЕКРЕТЫ В ОТКРЫТОМ ВИДЕ ----------------------------------------------
+echo "## 11. Секреты в открытом виде (показаны ПУТИ и счётчики, НЕ содержимое)"
+echo '```'
+echo "Файлы-кандидаты в \$HOME (без node_modules/Library/Trash):"
+find "$HOME" -maxdepth 4 -type f \( -name ".env" -o -name "*.env" -o -name ".netrc" -o -name ".git-credentials" -o -name ".pgpass" \) 2>/dev/null \
+  | grep -vE '/node_modules/|/\.Trash/|/Library/' | head -40
+echo
+echo "Облачные/инфра креды:"
+for f in "$HOME/.aws/credentials" "$HOME/.config/gcloud" "$HOME/.kube/config" "$HOME/.docker/config.json" "$HOME/.npmrc"; do
+  [ -e "$f" ] && echo "  есть: $f"
+done
+echo
+echo "Совпадения секретов в истории shell (ТОЛЬКО счётчик, значения не выводятся):"
+for h in "$HOME/.zsh_history" "$HOME/.bash_history"; do
+  [ -f "$h" ] && echo "  $(basename "$h"): $(grep -cIE 'API_KEY|SECRET|TOKEN|PASSWORD|sk-[A-Za-z0-9]{20}|ghp_[A-Za-z0-9]|AKIA[0-9A-Z]{16}' "$h" 2>/dev/null) совпадений"
+done
+echo '```'
+echo "> Значения НЕ выводятся. Если совпадений много — почисти историю, переведи секреты в менеджер/переменные окружения."
+hr
+
+# ---- 12. SSH-КЛЮЧИ -----------------------------------------------------------
+echo "## 12. Гигиена SSH-ключей"
 echo '```'
 for k in "$HOME"/.ssh/id_* "$HOME"/.ssh/*_rsa "$HOME"/.ssh/*_ed25519; do
   [ -f "$k" ] || continue
@@ -254,10 +335,15 @@ for k in "$HOME"/.ssh/id_* "$HOME"/.ssh/*_rsa "$HOME"/.ssh/*_ed25519; do
 done
 echo '```'
 echo "> Ключи без passphrase: при утечке файла = мгновенный доступ к серверам. Права должны быть 600."
+echo "### Кто может зайти НА мак (authorized_keys) и куда настроены подключения"
+echo '```'
+echo "authorized_keys:"; awk '{print "  "$1, $NF}' "$HOME/.ssh/authorized_keys" 2>/dev/null || echo "  (нет)"
+echo "~/.ssh/config (Host):"; grep -iE '^[[:space:]]*host ' "$HOME/.ssh/config" 2>/dev/null | head -20 || echo "  (нет)"
+echo '```'
 hr
 
-# ---- 10. ПОЛЬЗОВАТЕЛИ ---------------------------------------------------------
-echo "## 10. Пользователи и доступ"
+# ---- 13. ПОЛЬЗОВАТЕЛИ ---------------------------------------------------------
+echo "## 13. Пользователи и доступ"
 echo '```'
 echo "Пользователи (не системные):"
 dscl . list /Users 2>/dev/null | grep -vE '^_|^daemon$|^nobody$|^root$|^Guest$'
@@ -267,16 +353,17 @@ echo "Гостевой аккаунт:"; sysadminctl -guestAccount status 2>&1 |
 echo '```'
 hr
 
-# ---- 11. ЛОГИ ВХОДОВ ----------------------------------------------------------
-echo "## 11. Последние входы"
+# ---- 14. ЛОГИ ВХОДОВ ----------------------------------------------------------
+echo "## 14. Последние входы"
 echo '```'
 last 2>/dev/null | head -15
 echo '```'
 echo "> Ищи входы НЕ твоего пользователя или с удалённых адресов (поле host)."
+echo "> Неудачные входы за неделю: \`log show --predicate 'eventMessage CONTAINS \"authentication failure\"' --last 7d\`"
 hr
 
-# ---- 12. РАСШИРЕНИЯ БРАУЗЕРОВ --------------------------------------------------
-echo "## 12. Расширения браузеров"
+# ---- 15. РАСШИРЕНИЯ БРАУЗЕРОВ --------------------------------------------------
+echo "## 15. Расширения браузеров"
 echo '```'
 if have python3; then
 python3 - <<'PYEOF'
@@ -322,15 +409,21 @@ for label, sub in browsers.items():
             print(f"  [{prof}] {nm}  ({eid})")
 PYEOF
 else
-  echo "(python3 не найден — пропускаю расшифровку имён; список ID можно посмотреть в chrome://extensions)"
+  echo "(python3 не найден — пропускаю расшифровку; смотри chrome://extensions)"
 fi
 echo '```'
-echo "> Сверь, что все расширения тебе знакомы. Особое внимание — крипто-кошелькам и инструментам экспорта cookies."
+echo "### Firefox / Safari (структура иная — проверь отдельно)"
+echo '```'
+ff="$(find "$HOME/Library/Application Support/Firefox/Profiles" -name extensions.json 2>/dev/null | head -1)"
+[ -n "$ff" ] && echo "Firefox extensions.json: $ff (открой для списка)" || echo "Firefox: профиль не найден"
+echo "Safari App Extensions:"; pluginkit -mAvvv -p com.apple.Safari.extension 2>/dev/null | head -20 || echo "  (нет/недоступно)"
+echo '```'
+echo "> Сверь, что все расширения знакомы. Особое внимание — крипто-кошелькам и экспортёрам cookies."
 hr
 
-# ---- 13. TCC ------------------------------------------------------------------
-echo "## 13. Приватные разрешения (TCC) — ТРЕБУЕТ РУЧНОЙ ПРОВЕРКИ"
-echo "База TCC.db защищена SIP и читается только процессом с «Полным доступом к диску»."
+# ---- 16. TCC ------------------------------------------------------------------
+echo "## 16. Приватные разрешения (TCC) — ТРЕБУЕТ РУЧНОЙ ПРОВЕРКИ"
+echo "База TCC.db защищена SIP и читается только процессом с «Полным доступом к диску» (даже sudo не обходит)."
 echo
 echo "**Проверь глазами:** Системные настройки → Конфиденциальность и безопасность →"
 echo "- **Универсальный доступ (Accessibility)** — полный контроль/кейлоггинг ← самое важное"
@@ -348,7 +441,7 @@ if sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "select 1" >
   echo '```'
 else
   echo
-  echo "> Чтобы прочитать TCC из CLI: дай терминалу «Полный доступ к диску», перезапусти его и выполни:"
+  echo "> Для чтения из CLI: дай терминалу «Полный доступ к диску», перезапусти его и выполни:"
   echo "> \`sqlite3 \"\$HOME/Library/Application Support/com.apple.TCC/TCC.db\" \"SELECT service,client,auth_value FROM access\"\`"
 fi
 hr
@@ -356,13 +449,11 @@ hr
 # ---- ХВОСТ --------------------------------------------------------------------
 echo "## ✅ Дальше"
 echo
-echo "Скрипт собрал данные. Триаж (что норма / что подозрительно) и рекомендации по"
+echo "Скрипт собрал данные. Триаж (норма / подозрительно) и рекомендации по"
 echo "устранению с командами и откатами — см. \`docs/CHECKS.md\` в репозитории."
 echo
 echo "> Отчёт содержит чувствительные данные (IP, имена, инфраструктуру) — **не публикуй его как есть**."
 echo
 echo "---"
 echo "_Сгенерировано mac-security-audit v$VERSION • $DATE_HUMAN • $HOSTN_"
-
-# отдаём путь к отчёту в stderr оригинала недоступно (stdout перенаправлен), поэтому пишем явно
 sync
