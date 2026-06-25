@@ -66,7 +66,11 @@ SUSP_PROC_N="$(ps -axo comm= 2>/dev/null | grep -cE '^/(tmp|var/tmp|private/tmp|
 OSVER="$(sw_vers -productVersion 2>/dev/null) ($(sw_vers -buildVersion 2>/dev/null))"
 
 # секреты в логах ИИ-агентов (один проход — список файлов в temp для переиспользования)
-AGENT_SECRET_RE='sk-ant-[A-Za-z0-9_-]{20}|sk-[A-Za-z0-9]{32}|gh[po]_[A-Za-z0-9]{20}|github_pat_[A-Za-z0-9_]{30}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{12}|AIza[0-9A-Za-z_-]{35}|glpat-[A-Za-z0-9_-]{20}|-----BEGIN [A-Z ]*PRIVATE KEY-----'
+# общий расширенный набор паттернов (лежит рядом со скриптом — самодостаточно для скилла)
+_SPDIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+[ -f "$_SPDIR/secret-patterns.sh" ] && . "$_SPDIR/secret-patterns.sh"
+AGENT_SECRET_RE="${SECRET_DETECT_RE:-sk-ant-[A-Za-z0-9_-]{20}|sk-[A-Za-z0-9]{32}|gh[po]_[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}}"
+AGENT_SECRET_RE_GREP="${SECRET_DETECT_RE_GREP:-$AGENT_SECRET_RE}"
 AGENT_DIRS=("$HOME/.claude/projects" "$HOME/.claude/history.jsonl" "$HOME/.codex/sessions" "$HOME/.codex/archived_sessions" "$HOME/Library/Application Support/Cursor/User/History" "$HOME/.windsurf" "$HOME/.aider")
 AGENT_EXIST=(); for _d in "${AGENT_DIRS[@]}"; do [ -e "$_d" ] && AGENT_EXIST+=("$_d"); done
 TMPHITS="$(mktemp -t msa_agenthits 2>/dev/null || echo "/tmp/msa_agenthits.$$")"
@@ -74,7 +78,7 @@ if [ ${#AGENT_EXIST[@]} -gt 0 ]; then
   if have rg; then
     rg -l --no-messages -g '!node_modules' -g '!.git' -e "$AGENT_SECRET_RE" "${AGENT_EXIST[@]}" 2>/dev/null > "$TMPHITS"
   else
-    grep -rIlE --exclude-dir=node_modules --exclude-dir=.git "$AGENT_SECRET_RE" "${AGENT_EXIST[@]}" 2>/dev/null > "$TMPHITS"
+    grep -rIlE --exclude-dir=node_modules --exclude-dir=.git "$AGENT_SECRET_RE_GREP" "${AGENT_EXIST[@]}" 2>/dev/null > "$TMPHITS"
   fi
 fi
 AGENT_HITS_N="$(wc -l < "$TMPHITS" 2>/dev/null | tr -d ' ')"; [ -z "$AGENT_HITS_N" ] && AGENT_HITS_N=0
@@ -481,9 +485,9 @@ if [ "$AGENT_HITS_N" -gt 0 ] && [ ${#AGENT_EXIST[@]} -gt 0 ]; then
   echo "### Разбивка по типам токенов (счётчики, значения замаскированы)"
   echo '```'
   { if have rg; then rg -oIN --no-messages -g '!node_modules' -e "$AGENT_SECRET_RE" "${AGENT_EXIST[@]}" 2>/dev/null
-    else tr '\n' '\0' < "$TMPHITS" 2>/dev/null | xargs -0 grep -hIoE "$AGENT_SECRET_RE" 2>/dev/null; fi; } \
-    | grep -viE 'EXAMPLE' \
-    | sed -E 's/(sk-ant-|github_pat_|ghp_|gho_|glpat-|AKIA|xox[baprs]-|AIza|sk-|-----BEGIN).*/\1…/' \
+    else tr '\n' '\0' < "$TMPHITS" 2>/dev/null | xargs -0 grep -hIoE "$AGENT_SECRET_RE_GREP" 2>/dev/null; fi; } \
+    | grep -viE 'EXAMPLE' | grep -v 'REDACTED' \
+    | sed -E 's/(sk-ant-|sk-proj-|sk-or-v1-|github_pat_|gh[posru]_|glpat-|A[KS]IA|xox[baprs]-|AIza|ya29\.|SG\.|npm_|dop_v1_|sk_(live|test)_|pk_(live|test)_|eyJ|sk-).*/\1…/' \
     | sort | uniq -c | sort -rn | head -15
   echo '```'
   echo "> Раз токен попал в лог — считай его скомпрометированным: **ротируй** (создай новый, отзови старый)."

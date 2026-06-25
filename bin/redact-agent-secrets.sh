@@ -7,8 +7,9 @@
 # найденные токены на [REDACTED], сохраняя префикс-тип и всю остальную историю.
 # Перед изменением ОБЯЗАТЕЛЬНО делает резервную копию.
 #
-#   ./redact-agent-secrets.sh            # DRY-RUN: показать, что будет вычищено (НЕ меняет)
-#   ./redact-agent-secrets.sh --apply    # бэкап + реальная замена токенов на [REDACTED]
+#   ./redact-agent-secrets.sh                        # DRY-RUN (НЕ меняет)
+#   ./redact-agent-secrets.sh --apply                # бэкап + замена (STRICT: vendor+JWT+Telegram+conn+PEM)
+#   ./redact-agent-secrets.sh --apply --aggressive   # + generic api_key/secret/password= (больше, но шумнее)
 #
 # Сканируются: ~/.claude/projects, ~/.claude/history.jsonl, ~/.codex/sessions,
 # ~/.codex/archived_sessions, Cursor/User/History, ~/.aider
@@ -18,14 +19,25 @@
 # который уже светился, лучше всё равно перевыпустить.
 # =============================================================================
 
-APPLY=0
-[ "${1:-}" = "--apply" ] && APPLY=1
-[ "${1:-}" = "--help" ] && { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0; }
+APPLY=0; AGGR=0
+for a in "$@"; do
+  case "$a" in
+    --apply) APPLY=1;;
+    --aggressive) AGGR=1;;
+    --help|-h) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0;;
+  esac
+done
 
 have(){ command -v "$1" >/dev/null 2>&1; }
 
-# Высокоэнтропийные токены (без generic API_KEY=… чтобы не задеть обсуждения в логах)
-RE='sk-ant-[A-Za-z0-9_-]{20}|sk-[A-Za-z0-9]{32}|gh[po]_[A-Za-z0-9]{20}|github_pat_[A-Za-z0-9_]{30}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{12}|AIza[0-9A-Za-z_-]{35}|glpat-[A-Za-z0-9_-]{20}'
+# Общий расширенный набор паттернов + функция redact_file (лежит в папке скилла)
+_SPDIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../skills/mac-security-audit" 2>/dev/null && pwd)"
+if [ -f "$_SPDIR/secret-patterns.sh" ]; then . "$_SPDIR/secret-patterns.sh"; else echo "Не найден secret-patterns.sh ($_SPDIR)"; exit 1; fi
+RE="$SECRET_DETECT_RE"
+RE_GREP="${SECRET_DETECT_RE_GREP:-$RE}"
+# режим: STRICT (по умолчанию) или + generic присваивания (--aggressive)
+if [ "$AGGR" = 1 ]; then export REDACT_AGGRESSIVE=1; DET="$RE|$SECRET_GENERIC_RE"; else DET="$RE"; fi
+echo "Режим: $([ "$AGGR" = 1 ] && echo 'AGGRESSIVE (+ generic api_key/secret/password=…, возможны ложные)' || echo 'STRICT (vendor+JWT+Telegram+conn+PEM)')"
 
 DIRS=("$HOME/.claude/projects" "$HOME/.claude/history.jsonl" "$HOME/.codex/sessions" "$HOME/.codex/archived_sessions" "$HOME/Library/Application Support/Cursor/User/History" "$HOME/.aider")
 EXIST=(); for d in "${DIRS[@]}"; do [ -e "$d" ] && EXIST+=("$d"); done
@@ -33,16 +45,16 @@ EXIST=(); for d in "${DIRS[@]}"; do [ -e "$d" ] && EXIST+=("$d"); done
 
 # Список файлов с токенами (rg быстрый; fallback на grep)
 if have rg; then
-  FILES="$(rg -l --no-messages -g '!node_modules' -g '!*EXAMPLE*' -e "$RE" "${EXIST[@]}" 2>/dev/null)"
+  FILES="$(rg -l --no-messages -g '!node_modules' -g '!*EXAMPLE*' -e "$DET" "${EXIST[@]}" 2>/dev/null)"
 else
-  FILES="$(grep -rIlE --exclude-dir=node_modules "$RE" "${EXIST[@]}" 2>/dev/null)"
+  FILES="$(grep -rIlE --exclude-dir=node_modules "$RE_GREP" "${EXIST[@]}" 2>/dev/null)"
 fi
 N=$(printf '%s\n' "$FILES" | grep -c .)
 [ "$N" -eq 0 ] && { echo "Токенов в логах не найдено — чистить нечего."; exit 0; }
 
 # Примерное число совпадений (для информации)
 if have rg; then
-  TOT=$(rg -oN --no-messages -g '!node_modules' -e "$RE" "${EXIST[@]}" 2>/dev/null | grep -vi EXAMPLE | grep -c .)
+  TOT=$(rg -oN --no-messages -g '!node_modules' -e "$DET" "${EXIST[@]}" 2>/dev/null | grep -vi EXAMPLE | grep -v REDACTED | grep -c .)
 else
   TOT="?"
 fi
@@ -77,22 +89,13 @@ echo "2) Замена токенов на [REDACTED] (на месте, преф�
 CHANGED=0
 while IFS= read -r f; do
   [ -n "$f" ] || continue
-  perl -i -pe '
-    s/sk-ant-[A-Za-z0-9_-]{20,}/sk-ant-[REDACTED]/g;
-    s/sk-[A-Za-z0-9]{32,}/sk-[REDACTED]/g;
-    s/gh([po])_[A-Za-z0-9]{20,}/gh${1}_[REDACTED]/g;
-    s/github_pat_[A-Za-z0-9_]{30,}/github_pat_[REDACTED]/g;
-    s/AKIA[0-9A-Z]{16}/AKIA[REDACTED]/g;
-    s/xox([baprs])-[A-Za-z0-9-]{12,}/xox${1}-[REDACTED]/g;
-    s/AIza[0-9A-Za-z_-]{35}/AIza[REDACTED]/g;
-    s/glpat-[A-Za-z0-9_-]{20,}/glpat-[REDACTED]/g;
-  ' "$f" 2>/dev/null && CHANGED=$((CHANGED+1))
+  redact_file "$f" && CHANGED=$((CHANGED+1))
 done <<< "$FILES"
 echo "   обработано файлов: $CHANGED"
 
 echo "3) Проверка: сколько токенов осталось…"
 if have rg; then
-  LEFT=$(rg -oN --no-messages -g '!node_modules' -e "$RE" "${EXIST[@]}" 2>/dev/null | grep -vi EXAMPLE | grep -c .)
+  LEFT=$(rg -oN --no-messages -g '!node_modules' -e "$DET" "${EXIST[@]}" 2>/dev/null | grep -vi EXAMPLE | grep -v REDACTED | grep -c .)
   echo "   осталось совпадений: $LEFT (ожидается 0; PEM-ключи и нестандартные форматы чистятся вручную)"
 fi
 echo

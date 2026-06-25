@@ -140,7 +140,8 @@
 ## 17. Секреты в логах ИИ-агентов
 
 - **Где:** `~/.claude/projects`, `~/.codex/sessions`, `~/Library/Application Support/Cursor/User/History`, `~/.windsurf`, `~/.aider`. Логи сессий хранят вывод команд (`cat .env`, `env`) и вставленный текст — туда оседают токены в открытом виде.
-- **Что ищем:** высокоэнтропийные токены — Anthropic `sk-ant-`, OpenAI `sk-`, GitHub `ghp_`/`pat`, AWS `AKIA`, Google `AIza`, Slack `xox`, GitLab `glpat-`, PEM private keys. Выводятся файлы, объём и разбивка по типам — **без самих значений**.
+- **Что ищем (расширенный набор, `secret-patterns.sh`):** vendor-токены (Anthropic `sk-ant-`, OpenAI `sk-`/`sk-proj-`, GitHub `ghp_`/`pat`, AWS `AKIA`/`ASIA`, Google `AIza`/`ya29.`, Slack, GitLab, Stripe `sk_live_`, SendGrid `SG.`, Twilio, npm, DigitalOcean), **JWT** (`eyJ…` — Supabase/Auth0), **Telegram bot-токены**, **connection strings** (`postgres://user:pass@…`), **PEM private keys**. Выводятся файлы, объём и разбивка по типам — **без значений**.
+- **Точность vs полнота:** детект/redaction по умолчанию STRICT (мало ложных). Режим AGGRESSIVE (`redact-agent-secrets.sh --aggressive`) добавляет generic `api_key=`/`secret=`/`password=`. «Голые» высокоэнтропийные строки без префикса не ловятся регулярками — для них нужен gitleaks/trufflehog (энтропийный анализ).
 - **Требуется `ripgrep`** (`brew install ripgrep`) — иначе grep по гигабайтам логов очень медленный (скрипт предупредит).
 - **Ложные срабатывания:** хиты в `node_modules`/`*EXAMPLE*` (AWS-доки, фикстуры) — не твои секреты. `node_modules` исключается; файлы расширений (`.windsurf/extensions/...`) могут попадать.
 - **Фикс 🔴:** раз токен попал в лог — считай скомпрометированным → **ротируй** (создай новый, отзови старый). Затем почисти старые логи: `~/.codex/sessions`, завершённые проекты в `~/.claude/projects`, `Cursor/User/History`.

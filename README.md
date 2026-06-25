@@ -77,13 +77,19 @@ cp opencode/command/mac-security-audit.md ~/.config/opencode/command/
 сохраняя структуру и текст сессий:
 
 ```bash
-bash bin/redact-agent-secrets.sh           # DRY-RUN: показать, что будет вычищено
-bash bin/redact-agent-secrets.sh --apply   # бэкап + замена токенов на [REDACTED]
+bash bin/redact-agent-secrets.sh                       # DRY-RUN (ничего не меняет)
+bash bin/redact-agent-secrets.sh --apply               # бэкап + замена (STRICT)
+bash bin/redact-agent-secrets.sh --apply --aggressive  # + generic api_key/secret/password=
 ```
 
-- По умолчанию **dry-run** (ничего не меняет). `--apply` сначала копирует оригиналы в бэкап на Рабочий стол.
+Два уровня (компромисс точность/полнота, см. `skills/mac-security-audit/secret-patterns.sh`):
+- **STRICT** (по умолчанию) — vendor-токены (`sk-ant-`, `sk-`, `ghp_`, `AKIA`, `AIza`, Stripe, SendGrid, npm…), **JWT** (`eyJ…` — Supabase/Auth0), **Telegram bot-токены**, **connection strings** (`postgres://user:pass@…` — маскируется только пароль), **PEM private keys**. Высокая точность.
+- **AGGRESSIVE** (`--aggressive`) — дополнительно generic `api_key=`/`secret=`/`password=`/`token=…`. Ловит больше, но возможны ложные (упоминания в коде/обсуждениях). Для логов безопасно.
+
+- По умолчанию **dry-run**. `--apply` сначала копирует оригиналы в бэкап на Рабочий стол.
 - Маскирует с сохранением типа: `sk-ant-…` → `sk-ant-[REDACTED]`. JSON/JSONL остаются валидными.
-- Использует `ripgrep` для скорости; требует `perl` (есть в macOS из коробки).
+- Нужен `ripgrep` (скорость) и `perl` (есть в macOS из коробки).
+- Для «голых» высокоэнтропийных секретов без префикса (например AWS secret key, 40 символов base64) — используй [gitleaks](https://github.com/gitleaks/gitleaks)/[trufflehog](https://github.com/trufflesecurity/trufflehog) с энтропийным анализом.
 - ⚠ **redaction ≠ ротация.** Засветившиеся ключи всё равно лучше перевыпустить.
 
 ## Философия безопасности
