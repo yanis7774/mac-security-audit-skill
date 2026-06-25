@@ -4,6 +4,7 @@ mac-security-report-*.md
 *-report-*.md
 *.pem
 cert-backups*/
+agent-logs-backup*/
 
 # Системный мусор
 .DS_Store
