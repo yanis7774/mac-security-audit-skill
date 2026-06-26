@@ -41,10 +41,10 @@ s/ya29\.[A-Za-z0-9_-]{20,}/ya29.[REDACTED]/g;
 s/xox([baprs])-[A-Za-z0-9-]{12,}/xox$1-[REDACTED]/g;
 s/(sk|pk|rk)_(live|test)_[A-Za-z0-9]{16,}/$1_$2_[REDACTED]/g;
 s/SG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}/SG.[REDACTED]/g;
-s/\b(SK|AC)[0-9a-f]{32}\b/$1\[REDACTED\]/g;
+s/(SK|AC)[0-9a-f]{32}/$1\[REDACTED\]/g;
 s/npm_[A-Za-z0-9]{36}/npm_[REDACTED]/g;
 s/dop_v1_[a-f0-9]{64}/dop_v1_[REDACTED]/g;
-s/\b([0-9]{8,10}):[A-Za-z0-9_-]{35}\b/$1:[REDACTED-TELEGRAM]/g;
+s/([0-9]{8,10}):[A-Za-z0-9_-]{35,}/$1:[REDACTED-TELEGRAM]/g;
 s/eyJ[A-Za-z0-9_=-]{8,}\.[A-Za-z0-9_=-]{8,}\.[A-Za-z0-9_=-]{6,}/[REDACTED-JWT]/g;
 s#((?:postgres|postgresql|mysql|mongodb\+srv|mongodb|redis|rediss|amqp)://[^:@/\s]+:)[^@/\s]{3,}@#${1}[REDACTED]\@#g;
 PERL_EOF
@@ -57,6 +57,8 @@ PERL_EOF
 # redact_file <файл> — STRICT по умолчанию; при REDACT_AGGRESSIVE=1 ещё и generic.
 redact_file() {
   perl -i -pe "$REDACT_PERL_PROGRAM" "$1" 2>/dev/null || return 1
+  # PEM приватные ключи — отдельным slurp-проходом (-0777), т.к. бывают многострочными
+  perl -i -0777 -pe 's/-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----.*?-----END[A-Z0-9 ]*PRIVATE KEY-----/[REDACTED-PRIVATE-KEY]/gs' "$1" 2>/dev/null
   [ "${REDACT_AGGRESSIVE:-0}" = "1" ] && perl -i -pe "$REDACT_PERL_GENERIC" "$1" 2>/dev/null
   return 0
 }

@@ -49,8 +49,16 @@ if have rg; then
 else
   FILES="$(grep -rIlE --exclude-dir=node_modules "$RE_GREP" "${EXIST[@]}" 2>/dev/null)"
 fi
+# Идемпотентность: отбросить файлы, где остались ТОЛЬКО плейсхолдеры [REDACTED]
+# (например connection-string detect ловит postgres://u:[REDACTED]@ как «пароль»).
+if have rg && [ -n "$FILES" ]; then
+  FILES="$(printf '%s\n' "$FILES" | while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    rg -o --no-messages -e "$DET" "$f" 2>/dev/null | grep -vi EXAMPLE | grep -qv REDACTED && printf '%s\n' "$f"
+  done)"
+fi
 N=$(printf '%s\n' "$FILES" | grep -c .)
-[ "$N" -eq 0 ] && { echo "Токенов в логах не найдено — чистить нечего."; exit 0; }
+[ "$N" -eq 0 ] && { echo "Токенов в логах не найдено (всё уже вычищено) — чистить нечего."; exit 0; }
 
 # Примерное число совпадений (для информации)
 if have rg; then
