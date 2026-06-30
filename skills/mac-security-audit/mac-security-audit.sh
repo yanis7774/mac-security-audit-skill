@@ -449,8 +449,9 @@ echo "- **Универсальный доступ (Accessibility)** — полн
 echo "- **Мониторинг ввода (Input Monitoring)** — перехват клавиатуры"
 echo "- **Запись экрана (Screen Recording)**"
 echo "- **Полный доступ к диску (Full Disk Access)**"
+echo "- **Автоматизация (Apple Events)** — кто может управлять ДРУГИМИ приложениями (браузер/терминал/GUI). Особое внимание AI-агентам (Cursor/Codex) и интерпретаторам: при промпт-инъекции это путь к действиям от твоего имени"
 echo
-echo "Ищи незнакомые приложения, дубликаты системных процессов, голые интерпретаторы (python/node) с этими правами."
+echo "Ищи незнакомые приложения, дубликаты системных процессов, голые интерпретаторы (python/node) с этими правами, остаточные доступы (например sshd-keygen-wrapper)."
 if sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "select 1" >/dev/null 2>&1; then
   echo
   echo "### USER TCC (терминалу выдан Full Disk Access):"
