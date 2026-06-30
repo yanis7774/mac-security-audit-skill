@@ -14,7 +14,8 @@ description: >-
   leaked API tokens in AI agent session logs (Claude Code / Codex / Cursor / Windsurf),
   OS update status, code signatures of installed apps, app provenance (quarantine),
   backups (Time Machine) and screen-lock settings, browser saved-password counts,
-  IDE extensions (VS Code/Cursor/Windsurf), and an outbound connection map (beaconing/C2).
+  IDE extensions (VS Code/Cursor/Windsurf), an outbound connection map (beaconing/C2),
+  keychains, privilege-escalation vectors (sudoers, world-writable PATH, DYLD), and sharing services.
   Produces a Markdown report and explains what is normal vs suspicious; never
   changes anything without explicit confirmation. Use when asked to audit Mac
   security, check for suspicious processes / open ports / outside access, review

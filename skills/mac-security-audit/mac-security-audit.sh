@@ -16,7 +16,7 @@
 #   ./mac-security-audit.sh --help
 # =============================================================================
 
-VERSION="1.4.0"
+VERSION="1.5.0"
 
 if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
   cat <<'HELP'
@@ -601,6 +601,51 @@ echo '```'
 lsof -nP -iTCP -sTCP:ESTABLISHED 2>/dev/null | awk 'NR>1 {n=split($9,a,"->"); if(n==2) print $1"  ->  "a[2]}' | sort | uniq -c | sort -rn | head -30
 echo '```'
 echo "> Для ПОСТОЯННОГО мониторинга исходящих ставь Little Snitch или LuLu (бесплатный, open-source) — они спрашивают разрешение на каждое новое исходящее соединение."
+hr
+
+# ---- 25. KEYCHAIN -------------------------------------------------------------
+echo "## 25. Keychain (связки ключей) — обзор без содержимого"
+echo '```'
+echo "Связки в поиске:"; security list-keychains 2>/dev/null | sed 's/^/  /'
+echo "Связка по умолчанию:"; security default-keychain 2>/dev/null | sed 's/^/  /'
+echo "Файлы связок:"; ls -la "$HOME/Library/Keychains/" 2>/dev/null | awk 'NR>1 && !/^d/ {print "  "$5" "$NF}'
+echo '```'
+echo "> Содержимое НЕ дампим (вызвало бы запросы доступа). Норма — login.keychain-db + системные. Незнакомая связка в поиске — повод проверить."
+hr
+
+# ---- 26. ЭСКАЛАЦИЯ ПРИВИЛЕГИЙ -------------------------------------------------
+echo "## 26. Эскалация привилегий"
+echo "### sudoers.d (содержимое требует sudo)"
+echo '```'
+ls -la /etc/sudoers.d/ 2>/dev/null | awk 'NR>1' | sed 's/^/  /' || echo "  (нет доступа/пусто)"
+echo "  (проверь NOPASSWD вручную: sudo cat /etc/sudoers /etc/sudoers.d/*)"
+echo '```'
+echo "### Каталоги в \$PATH с правом записи для всех (риск PATH-hijacking)"
+echo '```'
+_wwp=0
+echo "$PATH" | tr ':' '\n' | while IFS= read -r d; do
+  [ -d "$d" ] || continue
+  [ -n "$(find "$d" -maxdepth 0 -perm -0002 2>/dev/null)" ] && echo "  ⚠ world-writable: $d ($(stat -f '%Sp %Su' "$d" 2>/dev/null))"
+done | grep . || echo "  (world-writable каталогов в PATH не найдено — норма)"
+echo '```'
+echo "### DYLD-инъекции (подмена библиотек)"
+echo '```'
+env | grep -i '^DYLD' | sed 's/^/  /' || true
+env | grep -qi '^DYLD' || echo "  нет DYLD_* в окружении (норма)"
+echo '```'
+hr
+
+# ---- 27. SHARING-СЕРВИСЫ ------------------------------------------------------
+echo "## 27. Sharing-сервисы (общий доступ)"
+echo '```'
+echo "Слушающие порты общего доступа:"
+netstat -an -p tcp 2>/dev/null | grep -i listen | grep -E '\.(445|548|631|3689|5900|88)[^0-9]' | sed 's/^/  /' || echo "  (нет)"
+netstat -an -p tcp 2>/dev/null | grep -i listen | grep -qE '\.(445|548|631|3689|5900|88)[^0-9]' || echo "  (порты файл/печать/медиа/экран-шеринга не слушают — норма)"
+echo "Процессы шеринга:"
+_sh="$(pgrep -lf "smbd|AppleFileServer|ODSAgent|InternetSharing" 2>/dev/null | grep -v pgrep)"
+[ -n "$_sh" ] && echo "$_sh" | sed 's/^/  /' || echo "  (file/media sharing не запущены)"
+echo '```'
+echo "> 445=SMB(файлы), 548=AFP, 631=печать, 3689=медиа, 5900=экран, 88=Kerberos. Ненужное выключи: Настройки → Общий доступ."
 hr
 
 # ---- ХВОСТ --------------------------------------------------------------------
