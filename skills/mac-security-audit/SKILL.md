@@ -11,7 +11,9 @@ description: >-
   SSH key hygiene + authorized_keys, users/admins/autologin, login history,
   recent files, browser extensions, TCC privacy permissions
   (Accessibility, Input Monitoring, Screen Recording, Full Disk Access), and
-  leaked API tokens in AI agent session logs (Claude Code / Codex / Cursor / Windsurf).
+  leaked API tokens in AI agent session logs (Claude Code / Codex / Cursor / Windsurf),
+  OS update status, code signatures of installed apps, app provenance (quarantine),
+  backups (Time Machine) and screen-lock settings.
   Produces a Markdown report and explains what is normal vs suspicious; never
   changes anything without explicit confirmation. Use when asked to audit Mac
   security, check for suspicious processes / open ports / outside access, review

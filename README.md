@@ -28,6 +28,10 @@
 | 15 | Расширения браузеров | Chrome, Brave, Edge, Yandex, Opera, Vivaldi, Arc + Firefox/Safari |
 | 16 | TCC | Accessibility, Input Monitoring, Screen Recording, Full Disk Access |
 | 17 | Секреты в логах ИИ-агентов | Claude Code / Codex / Cursor / Windsurf — токены в транскриптах сессий (типы + счётчики, без значений) |
+| 18 | Обновления ОС | авто-обновления, security-патчи, версия XProtect, история |
+| 19 | Подписи приложений | `codesign` по всему `/Applications`, флаг неподписанных/неизвестных |
+| 20 | Происхождение | quarantine-атрибут (откуда скачано), свежеустановленные |
+| 21 | Бэкапы и блокировка | Time Machine, пароль при пробуждении + Find My/firmware (вручную) |
 
 Полный справочник «норма / подозрительно / фикс с откатом» — в [`docs/CHECKS.md`](docs/CHECKS.md).
 

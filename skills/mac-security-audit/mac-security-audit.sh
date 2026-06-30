@@ -16,7 +16,7 @@
 #   ./mac-security-audit.sh --help
 # =============================================================================
 
-VERSION="1.2.0"
+VERSION="1.3.0"
 
 if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
   cat <<'HELP'
@@ -493,6 +493,70 @@ if [ "$AGENT_HITS_N" -gt 0 ] && [ ${#AGENT_EXIST[@]} -gt 0 ]; then
   echo "> Раз токен попал в лог — считай его скомпрометированным: **ротируй** (создай новый, отзови старый)."
   echo "> Старые логи можно почистить: \`~/.codex/sessions\`, завершённые проекты в \`~/.claude/projects\`, \`Cursor/User/History\`."
 fi
+hr
+
+# ---- 18. ОБНОВЛЕНИЯ ОС --------------------------------------------------------
+echo "## 18. Обновления ОС и анти-малварь Apple"
+echo '```'
+echo "Авто-обновления (расписание):"; softwareupdate --schedule 2>/dev/null | sed 's/^/  /' || echo "  (недоступно)"
+echo "Авто-установка security-обновлений:"
+defaults read /Library/Preferences/com.apple.SoftwareUpdate CriticalUpdateInstall 2>/dev/null | sed 's/^/  CriticalUpdateInstall=/' || echo "  (по умолчанию)"
+echo "XProtect (анти-малварь) версия:"
+defaults read /Library/Apple/System/Library/CoreServices/XProtect.bundle/Contents/Info CFBundleShortVersionString 2>/dev/null | sed 's/^/  /' || echo "  (недоступно)"
+echo "История последних обновлений:"; softwareupdate --history 2>/dev/null | head -6 | sed 's/^/  /' || echo "  (недоступно)"
+echo '```'
+echo "> Живой список доступных обновлений (сетевой запрос, может быть медленным): \`softwareupdate -l\`"
+hr
+
+# ---- 19. ПОДПИСИ УСТАНОВЛЕННЫХ ПРИЛОЖЕНИЙ ------------------------------------
+echo "## 19. Подписи установленных приложений (/Applications)"
+echo "> Норма: Apple / Developer ID. Подозрительно: неподписанные / adhoc / неизвестный разработчик."
+echo '```'
+_unsigned=0; _total=0
+for app in /Applications/*.app; do
+  [ -d "$app" ] || continue
+  _total=$((_total+1))
+  s="$(codesign -dvv "$app" 2>&1)"
+  if echo "$s" | grep -qi "Authority=Apple"; then :
+  elif echo "$s" | grep -qi "Authority=Developer ID"; then :
+  else
+    auth="$(echo "$s" | grep -i 'Authority=' | head -1 | sed 's/.*[Aa]uthority=//')"
+    echo "  ⚠ $(basename "$app"): ${auth:-НЕ ПОДПИСАН / неизвестно}"
+    _unsigned=$((_unsigned+1))
+  fi
+done
+echo "Проверено приложений: $_total; без подписи Apple/Developer ID: $_unsigned"
+echo '```'
+echo "> Полная проверка нотаризации (сетевая): \`spctl -a -vvv -t exec /Applications/Имя.app\`"
+hr
+
+# ---- 20. ПРОИСХОЖДЕНИЕ ПРИЛОЖЕНИЙ --------------------------------------------
+echo "## 20. Происхождение и свежесть приложений"
+echo "### Приложения с атрибутом quarantine (откуда скачаны)"
+echo '```'
+_found=0
+for app in /Applications/*.app; do
+  q="$(xattr -p com.apple.quarantine "$app" 2>/dev/null)"
+  [ -n "$q" ] && { echo "  $(basename "$app"): $(echo "$q" | awk -F';' '{print $3}')"; _found=1; }
+done
+[ "$_found" = 0 ] && echo "  (нет .app с quarantine — норма для давно установленных)"
+echo '```'
+echo "### Недавно изменённые приложения (<30 дней)"
+echo '```'
+find /Applications -maxdepth 1 -name '*.app' -mtime -30 2>/dev/null | sed 's#/Applications/#  #' | grep . || echo "  (нет)"
+echo '```'
+hr
+
+# ---- 21. РЕЗЕРВНЫЕ КОПИИ И БЛОКИРОВКА ЭКРАНА ---------------------------------
+echo "## 21. Резервные копии и блокировка экрана"
+echo '```'
+echo "Time Machine назначения:"; tmutil destinationinfo 2>/dev/null | grep -E 'Name|Kind|Mount' | sed 's/^/  /' || echo "  (Time Machine не настроен)"
+echo "Последний бэкап:"; tmutil latestbackup 2>/dev/null | sed 's/^/  /' || echo "  (нет/недоступно)"
+echo "Пароль при пробуждении/заставке:"
+_ap="$(defaults read com.apple.screensaver askForPassword 2>/dev/null)"; _apd="$(defaults read com.apple.screensaver askForPasswordDelay 2>/dev/null)"
+echo "  askForPassword=${_ap:-?} (1=требовать), задержка=${_apd:-?} сек (0=сразу)"
+echo '```'
+echo "> Ручная проверка (нужны привилегии/GUI): Find My Mac (включён?), Secure Boot — \`sudo bputil -d\` (Apple Silicon), автоблокировка экрана."
 hr
 
 # ---- ХВОСТ --------------------------------------------------------------------
