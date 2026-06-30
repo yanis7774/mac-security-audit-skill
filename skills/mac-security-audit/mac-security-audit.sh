@@ -16,7 +16,7 @@
 #   ./mac-security-audit.sh --help
 # =============================================================================
 
-VERSION="1.3.0"
+VERSION="1.4.0"
 
 if [ "${1:-}" = "--help" ] || [ "${1:-}" = "-h" ]; then
   cat <<'HELP'
@@ -557,6 +557,50 @@ _ap="$(defaults read com.apple.screensaver askForPassword 2>/dev/null)"; _apd="$
 echo "  askForPassword=${_ap:-?} (1=требовать), задержка=${_apd:-?} сек (0=сразу)"
 echo '```'
 echo "> Ручная проверка (нужны привилегии/GUI): Find My Mac (включён?), Secure Boot — \`sudo bputil -d\` (Apple Silicon), автоблокировка экрана."
+hr
+
+# ---- 22. СОХРАНЁННЫЕ ПАРОЛИ БРАУЗЕРОВ ----------------------------------------
+echo "## 22. Сохранённые пароли в браузерах (количество, БЕЗ значений)"
+echo '```'
+_ASD="$HOME/Library/Application Support"
+_TMPLD="$(mktemp -t msa_ld 2>/dev/null || echo "/tmp/msa_ld.$$")"
+for b in "Google/Chrome" "BraveSoftware/Brave-Browser" "Microsoft Edge" "Yandex/YandexBrowser" "com.operasoftware.Opera"; do
+  [ -d "$_ASD/$b" ] || continue
+  find "$_ASD/$b" -maxdepth 2 -name "Login Data" 2>/dev/null | while IFS= read -r ld; do
+    cp "$ld" "$_TMPLD" 2>/dev/null || continue
+    n="$(sqlite3 "$_TMPLD" "SELECT count(*) FROM logins" 2>/dev/null)"
+    [ -n "$n" ] && [ "$n" != "0" ] && echo "  $b [$(basename "$(dirname "$ld")")]: $n паролей"
+  done
+done
+for lj in "$_ASD/Firefox/Profiles"/*/logins.json; do
+  [ -f "$lj" ] && echo "  Firefox [$(basename "$(dirname "$lj")")]: $(grep -o '"guid"' "$lj" 2>/dev/null | wc -l | tr -d ' ') записей"
+done
+rm -f "$_TMPLD"
+echo "(пусто = сохранённых паролей не найдено или БД недоступна)"
+echo '```'
+echo "> Значения НЕ выводятся (зашифрованы). Много паролей в браузере = лакомая цель — рассмотри отдельный менеджер (Bitwarden у тебя есть)."
+hr
+
+# ---- 23. РАСШИРЕНИЯ IDE -------------------------------------------------------
+echo "## 23. Расширения IDE (VS Code / Cursor / Windsurf)"
+echo "> Расширения IDE выполняют произвольный код с твоими правами — вектор supply-chain. Ставь только из доверенных источников."
+echo '```'
+for d in "$HOME/.vscode/extensions" "$HOME/.vscode-insiders/extensions" "$HOME/.cursor/extensions" "$HOME/.windsurf/extensions" "$HOME/.vscode-oss/extensions"; do
+  [ -d "$d" ] || continue
+  cnt="$(ls "$d" 2>/dev/null | grep -vE '^\.|\.json$|\.vsixsignature$' | wc -l | tr -d ' ')"
+  echo "  ${d/#$HOME/~}: $cnt расширений"
+done
+echo '```'
+echo "> Полный список: \`ls ~/.vscode/extensions\`. Сверь, что все расширения знакомы."
+hr
+
+# ---- 24. КАРТА ИСХОДЯЩИХ СОЕДИНЕНИЙ ------------------------------------------
+echo "## 24. Карта исходящих соединений (выявление маячков / C2)"
+echo "> Снимок текущих исходящих TCP — процесс → удалённый адрес, сгруппировано. Регулярные соединения НЕЗНАКОМОГО процесса к одному IP = повод проверить."
+echo '```'
+lsof -nP -iTCP -sTCP:ESTABLISHED 2>/dev/null | awk 'NR>1 {n=split($9,a,"->"); if(n==2) print $1"  ->  "a[2]}' | sort | uniq -c | sort -rn | head -30
+echo '```'
+echo "> Для ПОСТОЯННОГО мониторинга исходящих ставь Little Snitch или LuLu (бесплатный, open-source) — они спрашивают разрешение на каждое новое исходящее соединение."
 hr
 
 # ---- ХВОСТ --------------------------------------------------------------------
