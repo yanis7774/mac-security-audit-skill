@@ -1,48 +1,80 @@
 # 🔐 mac-security-audit
 
-Комплексный **read-only** аудит безопасности macOS — для человека и для ИИ-агентов
-(**Claude Code**, **Codex CLI**, **OpenCode**). Один скрипт собирает картину
-безопасности мака и формирует аккуратный Markdown-отчёт; скилл-обёртки учат агента
-разобрать находки и предложить фиксы — строго с подтверждением.
+![Platform](https://img.shields.io/badge/platform-macOS-lightgrey)
+![Shell](https://img.shields.io/badge/shell-bash-green)
+![Mode](https://img.shields.io/badge/mode-read--only-brightgreen)
+![Agents](https://img.shields.io/badge/agents-Claude%20Code%20·%20Codex%20·%20OpenCode-blueviolet)
+![License](https://img.shields.io/badge/license-MIT-blue)
 
-> Скрипт **ничего не меняет** в системе. Только чтение.
+A comprehensive **read-only** macOS security audit — for humans and for AI agents
+(**Claude Code**, **Codex CLI**, **OpenCode**). One script maps your Mac's security
+posture into a clean Markdown report; the agent skills triage the findings and
+propose fixes — always with confirmation. A companion utility redacts secrets that
+leaked into AI-agent logs, without deleting your history.
 
-## Что проверяет
+**🌐 [English](README.md) · [Русский](README.ru.md)**
 
-| # | Категория | Что ищем |
+> ⚠️ The audit script makes **no changes** to your system. Read-only by design.
+
+## Why
+
+Macs accumulate risk quietly: open ports, forgotten reverse tunnels, an expired
+trusted root certificate still marked "trust", API keys leaked into AI-agent
+transcripts. `mac-security-audit` surfaces all of it in a single pass and hands the
+findings to a human or an AI agent for triage — without touching anything until you
+say so.
+
+## What it checks (27 sections)
+
+| # | Category | Looks for |
 |---|---|---|
-| 1 | Защиты ОС | SIP, FileVault, Gatekeeper, версия macOS, MDM |
-| 2 | Сеть | слушающие порты, внешняя доступность (`0.0.0.0`/`*`), соединения |
-| 3 | Файрвол | Application Firewall, stealth, pf (NAT/проброс) |
-| 4 | Удалённый доступ | SSH (порт 22), Screen Sharing/VNC, ARD, TeamViewer/AnyDesk |
-| 5 | VPN и туннели | Tailscale, WireGuard, OpenVPN, reverse SSH (`-R`), utun-интерфейсы |
-| 6 | Перехват трафика | `/etc/hosts`, DNS, системный прокси |
-| 7 | Сертификаты | сторонние доверенные root-CA (вектор MITM) |
-| 8 | Persistence (базовая) | LaunchAgents/Daemons, cron, login-hooks, shell-rc |
-| 9 | Persistence (продвинутая) | BTM (`sfltool dumpbtm`), системные/сетевые расширения, kext, authorization plugins, системный cron/periodic/at |
-| 10 | Процессы | расположение (`/tmp` и т.п.) + подписи запущенных бинарников, свежие файлы |
-| 11 | Секреты в открытом виде | `.env`/`.netrc`/`.aws`/токены в истории (только пути и счётчики) |
-| 12 | SSH-ключи | права (`600`), passphrase, лишние копии, `authorized_keys`, ssh config |
-| 13 | Пользователи | аккаунты, админы, автологин, гостевой |
-| 14 | Логи входов | последние входы, чужие/удалённые сессии |
-| 15 | Расширения браузеров | Chrome, Brave, Edge, Yandex, Opera, Vivaldi, Arc + Firefox/Safari |
-| 16 | TCC | Accessibility, Input Monitoring, Screen Recording, Full Disk Access |
-| 17 | Секреты в логах ИИ-агентов | Claude Code / Codex / Cursor / Windsurf — токены в транскриптах сессий (типы + счётчики, без значений) |
-| 18 | Обновления ОС | авто-обновления, security-патчи, версия XProtect, история |
-| 19 | Подписи приложений | `codesign` по всему `/Applications`, флаг неподписанных/неизвестных |
-| 20 | Происхождение | quarantine-атрибут (откуда скачано), свежеустановленные |
-| 21 | Бэкапы и блокировка | Time Machine, пароль при пробуждении + Find My/firmware (вручную) |
-| 22 | Пароли браузеров | количество сохранённых паролей по профилям (без значений) |
-| 23 | Расширения IDE | VS Code / Cursor / Windsurf — количество (supply-chain) |
-| 24 | Карта исходящих | процесс→IP сгруппировано, выявление маячков/C2 |
-| 25 | Keychain | список связок ключей (без содержимого) |
-| 26 | Эскалация привилегий | `sudoers.d`, world-writable в `$PATH`, `DYLD_*`-инъекции |
-| 27 | Sharing-сервисы | SMB/AFP/печать/медиа/экран — слушающие порты и процессы |
+| 1 | OS protections | SIP, FileVault, Gatekeeper, macOS version, MDM |
+| 2 | Network | listening ports, external exposure (`0.0.0.0`/`*`), connections |
+| 3 | Firewall | Application Firewall, stealth, pf (NAT/forwarding) |
+| 4 | Remote access | SSH (:22), Screen Sharing/VNC, ARD, TeamViewer/AnyDesk |
+| 5 | VPN & tunnels | Tailscale, WireGuard, OpenVPN, reverse SSH, utun interfaces |
+| 6 | Traffic interception | `/etc/hosts`, DNS, system proxy |
+| 7 | Certificates | third-party trusted root CAs (MITM vector) |
+| 8 | Persistence (basic) | LaunchAgents/Daemons, cron, login hooks, shell rc |
+| 9 | Persistence (advanced) | BTM (`sfltool dumpbtm`), system/network extensions, kext, authorization plugins |
+| 10 | Processes | location (`/tmp` etc.) + code signatures of running binaries |
+| 11 | Plaintext secrets | `.env`/`.netrc`/`.aws`/shell history (paths & counts only) |
+| 12 | SSH keys | perms (`600`), passphrase, stray copies, `authorized_keys` |
+| 13 | Users | accounts, admins, autologin, guest |
+| 14 | Login history | recent logins, foreign/remote sessions |
+| 15 | Browser extensions | Chrome, Brave, Edge, Yandex, Opera, Vivaldi, Arc + Firefox/Safari |
+| 16 | TCC privacy | Accessibility, Input Monitoring, Screen Recording, Full Disk, Automation |
+| 17 | Secrets in AI-agent logs | Claude Code / Codex / Cursor / Windsurf transcripts (types & counts, no values) |
+| 18 | OS updates | auto-update, security patches, XProtect version, history |
+| 19 | App signatures | `codesign` across all of `/Applications`, flags unsigned/unknown |
+| 20 | Provenance | quarantine attribute (download source), recently installed |
+| 21 | Backups & lock | Time Machine, password-on-wake + Find My/firmware (manual) |
+| 22 | Browser passwords | saved-password counts per profile (no values) |
+| 23 | IDE extensions | VS Code / Cursor / Windsurf — counts (supply-chain) |
+| 24 | Outbound map | process→IP grouped, beaconing/C2 detection |
+| 25 | Keychains | list of keychains (no contents) |
+| 26 | Privilege escalation | `sudoers.d`, world-writable `$PATH` dirs, `DYLD_*` injection |
+| 27 | Sharing services | SMB/AFP/print/media/screen — listening ports & processes |
 
-Полный справочник «норма / подозрительно / фикс с откатом» — в [`docs/CHECKS.md`](docs/CHECKS.md).
-Ручные проверки вне скрипта (роутер, Apple ID, физзащита) — в [`docs/MANUAL-CHECKS.md`](docs/MANUAL-CHECKS.md).
+Full "normal / suspicious / fix-with-rollback" reference: [`docs/CHECKS.md`](docs/CHECKS.md).
+Manual checks beyond the script (router, Apple ID, physical): [`docs/MANUAL-CHECKS.md`](docs/MANUAL-CHECKS.md).
 
-## Быстрый старт (без агента)
+## Example output
+
+```markdown
+# 🔐 macOS Security Audit
+- Host: example-macbook   ·   macOS: 26.5 (25F71)
+
+## 📋 Summary
+- 🔴 Firewall: DISABLED
+- 🟡 Inbound SSH (port 22): OPEN
+- 🟢 FileVault: on   ·   🟢 SIP: on   ·   🟢 Gatekeeper: on
+- 🟡 Listeners on all interfaces: 3
+
+> 1 critical, 2 warnings. Heuristic — a human/agent makes the call per section.
+```
+
+## Quick start (no agent)
 
 ```bash
 git clone https://github.com/<you>/mac-security-audit.git
@@ -50,74 +82,89 @@ cd mac-security-audit
 bash bin/mac-security-audit.sh
 ```
 
-Отчёт появится на Рабочем столе: `~/Desktop/mac-security-report-<дата>.md`.
-Часть проверок (pf, список профилей, TCC) требует `sudo` / Full Disk Access — скрипт
-подскажет команды для ручного запуска.
+The report lands on your Desktop: `~/Desktop/mac-security-report-<date>.md`.
+Some checks (pf, profiles, BTM, TCC) need `sudo`/Full Disk Access — the script prints
+the exact commands to run manually.
 
-## Установка под ИИ-агентов
+## Install for AI agents
 
-### Claude Code
-Скопируй скилл в свой проект или глобально:
+Each agent has its skill in its native location — same engine, three thin wrappers:
+
+### Claude Code → `skills/mac-security-audit/`
 ```bash
 cp -r skills/mac-security-audit ~/.claude/skills/
 ```
-Затем в Claude Code: `/mac-security-audit` (или просто «проверь безопасность мака»).
-Описание лежит в [`skills/mac-security-audit/SKILL.md`](skills/mac-security-audit/SKILL.md).
+Then in Claude Code: `/mac-security-audit` (or "audit my Mac's security"). The skill
+folder is self-contained (`SKILL.md` + engine + patterns).
 
-### Codex CLI
+### Codex CLI → `codex/prompts/`
 ```bash
 cp codex/prompts/mac-security-audit.md ~/.codex/prompts/
 ```
-Затем в Codex: `/mac-security-audit`. Codex также читает [`AGENTS.md`](AGENTS.md)
-из корня репозитория.
+Then `/mac-security-audit`. Codex also reads [`AGENTS.md`](AGENTS.md).
 
-### OpenCode
+### OpenCode → `opencode/command/`
 ```bash
 mkdir -p ~/.config/opencode/command
 cp opencode/command/mac-security-audit.md ~/.config/opencode/command/
 ```
-Затем в OpenCode: `/mac-security-audit`. OpenCode тоже учитывает [`AGENTS.md`](AGENTS.md).
+Then `/mac-security-audit`. OpenCode also reads [`AGENTS.md`](AGENTS.md).
 
-> Во всех случаях агент: запускает скрипт → читает отчёт → объясняет норму/риски →
-> предлагает фиксы с откатом, ничего не меняя без твоего подтверждения.
+> In all cases the agent: runs the script → reads the report → explains normal vs
+> suspicious → proposes fixes with rollback, changing nothing without your confirmation.
 
-## Вычистка секретов из логов (redaction)
+## Redaction: clean secrets out of agent logs
 
-Если аудит (раздел 17) нашёл токены в логах ИИ-агентов, их можно **вычистить без
-удаления истории** — `bin/redact-agent-secrets.sh` заменяет значения на `[REDACTED]`,
-сохраняя структуру и текст сессий:
+If section 17 finds tokens in AI-agent logs, redact them **without deleting history** —
+`bin/redact-agent-secrets.sh` replaces values with `[REDACTED]`, preserving structure:
 
 ```bash
-bash bin/redact-agent-secrets.sh                       # DRY-RUN (ничего не меняет)
-bash bin/redact-agent-secrets.sh --apply               # бэкап + замена (STRICT)
+bash bin/redact-agent-secrets.sh                       # DRY-RUN (changes nothing)
+bash bin/redact-agent-secrets.sh --apply               # backup + redact (STRICT)
 bash bin/redact-agent-secrets.sh --apply --aggressive  # + generic api_key/secret/password=
 ```
 
-Два уровня (компромисс точность/полнота, см. `skills/mac-security-audit/secret-patterns.sh`):
-- **STRICT** (по умолчанию) — vendor-токены (`sk-ant-`, `sk-`, `ghp_`, `AKIA`, `AIza`, Stripe, SendGrid, npm…), **JWT** (`eyJ…` — Supabase/Auth0), **Telegram bot-токены**, **connection strings** (`postgres://user:pass@…` — маскируется только пароль), **PEM private keys**. Высокая точность.
-- **AGGRESSIVE** (`--aggressive`) — дополнительно generic `api_key=`/`secret=`/`password=`/`token=…`. Ловит больше, но возможны ложные (упоминания в коде/обсуждениях). Для логов безопасно.
+- **STRICT** (default): vendor tokens (`sk-ant-`, `ghp_`, `AKIA`, `AIza`, Stripe, SendGrid…),
+  **JWT** (Supabase/Auth0), **Telegram bot tokens**, **connection strings** (only the
+  password is masked), **PEM private keys**. High precision.
+- **AGGRESSIVE**: also generic `api_key=`/`secret=`/`password=`. Higher recall, some
+  false positives (safe for logs).
+- `--apply` backs up originals to your Desktop first. Masking keeps the type:
+  `sk-ant-…` → `sk-ant-[REDACTED]`. JSON stays valid.
+- For bare high-entropy secrets without a prefix, use
+  [gitleaks](https://github.com/gitleaks/gitleaks) / [trufflehog](https://github.com/trufflesecurity/trufflehog).
+- ⚠️ **Redaction ≠ rotation.** Rotate anything that ever leaked.
 
-- По умолчанию **dry-run**. `--apply` сначала копирует оригиналы в бэкап на Рабочий стол.
-- Маскирует с сохранением типа: `sk-ant-…` → `sk-ant-[REDACTED]`. JSON/JSONL остаются валидными.
-- Нужен `ripgrep` (скорость) и `perl` (есть в macOS из коробки).
-- Для «голых» высокоэнтропийных секретов без префикса (например AWS secret key, 40 символов base64) — используй [gitleaks](https://github.com/gitleaks/gitleaks)/[trufflehog](https://github.com/trufflesecurity/trufflehog) с энтропийным анализом.
-- ⚠ **redaction ≠ ротация.** Засветившиеся ключи всё равно лучше перевыпустить.
+## Security philosophy
 
-## Философия безопасности
+- **Read-only.** The audit changes nothing. Fixes are separate and confirmed.
+- **Rollback for everything.** Every recommendation in `docs/CHECKS.md` ships a revert command.
+- **Backup before deleting** certs/keys.
+- **Reports are private.** They contain IPs, names, infra — don't commit them (see `.gitignore`).
 
-- **Read-only.** Скрипт не вносит изменений. Все фиксы — отдельно и только с подтверждением.
-- **Откат для всего.** Каждая рекомендация в `docs/CHECKS.md` идёт с командой отката.
-- **Бэкап перед удалением** сертификатов/ключей.
-- **Отчёт приватный.** В нём IP, имена, инфраструктура — не коммить его (см. `.gitignore`).
+## Requirements
 
-## Требования
+- macOS (tested on macOS 26).
+- `ripgrep` (`brew install ripgrep`) — recommended for section 17 (agent-log scan): tens of
+  times faster than `grep` on gigabytes of logs. Falls back to `grep` with a warning.
+- `python3` — optional (only to decode browser-extension names).
 
-- macOS (тестировалось на macOS 26). `python3` опционален (нужен только для
-  расшифровки имён расширений; без него выводятся ID).
-- `ripgrep` (`brew install ripgrep`) — рекомендуется для раздела 17 (скан логов
-  агентов): на гигабайтах логов он в десятки раз быстрее `grep`. Без него скрипт
-  всё равно отработает через `grep`, но медленнее (и предупредит об этом).
+## Repo layout
 
-## Лицензия
+```
+skills/mac-security-audit/   → Claude Code skill (SKILL.md + engine + secret-patterns.sh)
+codex/prompts/               → Codex CLI prompt
+opencode/command/            → OpenCode command
+AGENTS.md                    → shared contract (Codex/OpenCode read it)
+bin/                         → standalone runner + redact-agent-secrets.sh
+docs/CHECKS.md               → reference: normal / suspicious / fix-with-rollback
+docs/MANUAL-CHECKS.md        → manual checklists (router, Apple ID, physical)
+examples/sample-report.md    → anonymized sample output
+```
+
+The audit engine lives inside the Claude skill folder (so the skill is self-contained
+when copied); `bin/mac-security-audit.sh` is a thin wrapper for repo-root/Codex/OpenCode use.
+
+## License
 
 [MIT](LICENSE).
